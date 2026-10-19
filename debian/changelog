@@ -1,3 +1,13 @@
+svent-core (0.4.17) unstable; urgency=medium
+
+  * Enable OpenSSL default and legacy providers for MD4 compatibility.
+  * Preserve unrelated configuration and validate candidate files before
+    atomic replacement with protected backups.
+  * Reapply provider configuration after package-managed OpenSSL config changes.
+  * Add offline MD4, SHA-256 and configuration migration regression tests.
+
+ -- z1rov <fabian@zirov.net>  Mon, 19 Oct 2026 12:00:00 -0700
+
 svent-core (0.4.16) unstable; urgency=medium
 
   * Include administrative command directories in user shell PATH.

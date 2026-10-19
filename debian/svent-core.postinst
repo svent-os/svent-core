@@ -8,6 +8,7 @@ regen() {
 }
 
 if [ "$1" = "configure" ]; then
+  python3 /usr/libexec/svent/configure-openssl
   python3 /usr/libexec/svent/configure-shell
   python3 /usr/libexec/svent/configure-browser
   if [ -x /usr/bin/firefox-esr ]; then
@@ -39,6 +40,9 @@ if [ "$1" = "configure" ]; then
 fi
 
 if [ "$1" = "triggered" ]; then
+  case " $2 " in
+    *" /etc/ssl/openssl.cnf "*) python3 /usr/libexec/svent/configure-openssl ;;
+  esac
   regen
 fi
 

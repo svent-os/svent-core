@@ -1,1 +1,2 @@
 interest-noawait /usr/share/svent/catalog.d
+interest-noawait /etc/ssl/openssl.cnf

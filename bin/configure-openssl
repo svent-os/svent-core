@@ -1,0 +1,190 @@
+#!/usr/bin/python3
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+
+SECTION = re.compile(r'^\s*\[\s*([^]]+?)\s*\]\s*(?:#.*)?$')
+ASSIGNMENT = re.compile(r'^\s*([A-Za-z0-9_.]+)\s*=\s*([^#]*?)(?:\s*#.*)?$')
+NAME = re.compile(r'^[A-Za-z0-9_.-]+$')
+
+
+def inspect_config(text):
+    section = None
+    values = {}
+    sections = {}
+    for index, line in enumerate(text.splitlines(keepends=True)):
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        if stripped.startswith('.include'):
+            raise ValueError('OpenSSL includes require administrator review before automatic provider configuration')
+        match = SECTION.match(line.rstrip('\r\n'))
+        if match:
+            section = match[1].strip()
+            if section in sections:
+                raise ValueError('Repeated OpenSSL section requires administrator review: ' + section)
+            sections[section] = index
+            continue
+        match = ASSIGNMENT.match(line.rstrip('\r\n'))
+        if match:
+            key, value = match[1], match[2].strip()
+            identity = (section, key)
+            if identity in values:
+                raise ValueError('Repeated OpenSSL option requires administrator review: ' + key)
+            if key == 'default_properties' and re.search(r'\bfips\s*=\s*yes\b', value, re.I):
+                raise ValueError('Explicit FIPS properties require administrator review')
+            values[identity] = (index, value)
+    return sections, values
+
+
+def set_option(text, section, key, value):
+    sections, values = inspect_config(text)
+    lines = text.splitlines(keepends=True)
+    current = values.get((section, key))
+    if current:
+        if current[1] == value:
+            return text
+        lines[current[0]] = key + ' = ' + value + '\n'
+        return ''.join(lines)
+    entry = key + ' = ' + value + '\n'
+    if section is None:
+        lines.insert(0, entry)
+    elif section in sections:
+        lines.insert(sections[section] + 1, entry)
+    else:
+        return text.rstrip('\r\n') + '\n\n[' + section + ']\n' + entry
+    return ''.join(lines)
+
+
+def reference(values, section, key, fallback):
+    value = values.get((section, key), (None, fallback))[1]
+    if not NAME.fullmatch(value):
+        raise ValueError('Indirect or empty OpenSSL section reference requires administrator review: ' + key)
+    return value
+
+
+def render(text):
+    sections, values = inspect_config(text)
+    initialization = reference(values, None, 'openssl_conf', 'openssl_init')
+    providers = reference(values, initialization, 'providers', 'provider_sect')
+    default = reference(values, providers, 'default', 'default_sect')
+    legacy = reference(values, providers, 'legacy', 'legacy_sect')
+    if len({initialization, providers, default, legacy}) != 4:
+        raise ValueError('Overlapping OpenSSL provider sections require administrator review')
+    if (providers, 'fips') in values:
+        raise ValueError('An explicit FIPS provider requires administrator review')
+    changes = (
+        (None, 'openssl_conf', initialization),
+        (initialization, 'providers', providers),
+        (providers, 'default', default),
+        (providers, 'legacy', legacy),
+        (default, 'activate', '1'),
+        (legacy, 'activate', '1'),
+    )
+    for section, key, value in changes:
+        text = set_option(text, section, key, value)
+    return text
+
+
+def validate(path):
+    executable = shutil.which('openssl')
+    if not executable:
+        raise RuntimeError('The openssl command is required')
+    environment = os.environ.copy()
+    environment['OPENSSL_CONF'] = path.resolve().as_posix()
+    environment.pop('OPENSSL_MODULES', None)
+    environment.pop('OPENSSL_CONF_INCLUDE', None)
+    expected = (
+        ('md4', 'a448017aaf21d8525fc10ae87aa6729d'),
+        ('sha256', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'),
+    )
+    for algorithm, digest in expected:
+        result = subprocess.run([executable, 'dgst', '-' + algorithm], input=b'abc',
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=environment, timeout=20)
+        if result.returncode or result.stdout.decode(errors='replace').split()[-1:] != [digest]:
+            raise RuntimeError('OpenSSL ' + algorithm + ' validation failed: ' + result.stderr.decode(errors='replace'))
+    script = "import hashlib; assert hashlib.new('md4',b'abc').hexdigest()=='a448017aaf21d8525fc10ae87aa6729d'; assert hashlib.sha256(b'abc').hexdigest()=='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'"
+    result = subprocess.run([sys.executable, '-I', '-c', script], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=environment, timeout=20)
+    if result.returncode:
+        raise RuntimeError('Python MD4 validation failed: ' + result.stderr.decode(errors='replace'))
+
+
+def configure(root=Path('/'), check=False, validator=validate):
+    root = Path(root)
+    path = root / 'etc/ssl/openssl.cnf'
+    if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError('Unsafe OpenSSL configuration path')
+    original_bytes = path.read_bytes()
+    original = original_bytes.decode('utf-8')
+    updated = render(original)
+    if check:
+        if updated != original:
+            raise RuntimeError('OpenSSL provider configuration needs applying')
+        validator(path)
+        print('[+] OpenSSL default, legacy and Python MD4 checks passed.')
+        return
+    if updated == original:
+        validator(path)
+        print('[+] OpenSSL provider configuration is already active.')
+        return
+    information = path.stat()
+    descriptor, name = tempfile.mkstemp(prefix='.svent-openssl-', suffix='.cnf', dir=path.parent)
+    candidate = Path(name)
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(updated.encode('utf-8'))
+            stream.flush()
+            os.fsync(stream.fileno())
+        validator(candidate)
+        backups = root / 'var/lib/svent/openssl/backups'
+        backups.mkdir(parents=True, mode=0o700, exist_ok=True)
+        backups.chmod(0o700)
+        backup = backups / ('openssl-' + str(time.time_ns()) + '-' + uuid.uuid4().hex + '.cnf')
+        with backup.open('xb') as stream:
+            stream.write(original_bytes)
+        backup.chmod(0o600)
+        if path.is_symlink() or path.read_bytes() != original_bytes:
+            raise RuntimeError('OpenSSL configuration changed during validation; original preserved')
+        candidate.chmod(stat.S_IMODE(information.st_mode))
+        if hasattr(os, 'chown'):
+            os.chown(candidate, information.st_uid, information.st_gid)
+        os.replace(candidate, path)
+        print('[+] OpenSSL default and legacy providers enabled. Backup: ' + str(backup))
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Configure Svent OpenSSL legacy compatibility')
+    parser.add_argument('--check', action='store_true')
+    arguments = parser.parse_args()
+    if arguments.check:
+        configure(check=True)
+        return
+    if os.geteuid() != 0:
+        raise RuntimeError('Run provider configuration as root')
+    import fcntl
+    state = Path('/var/lib/svent/openssl')
+    state.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with (state / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        configure()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        print('[-] ' + str(error), file=sys.stderr)
+        raise SystemExit(1)
