@@ -27,5 +27,5 @@ class LsColorsTests(unittest.TestCase):
         self.assertEqual(len(groups), len(set(groups)))
 
     def test_zshrc_loads_the_profile(self):
-        self.assertIn('source /usr/share/svent/zsh/colors.zsh', (ROOT / 'skel/.zshrc').read_text())
+        self.assertIn('/usr/share/svent/zsh/colors.zsh', (ROOT / 'data/zsh/history.zsh').read_text())
         self.assertIn('data/zsh/colors.zsh usr/share/svent/zsh/', (ROOT / 'debian/install').read_text())

@@ -19,3 +19,4 @@ done
 _svent_bind_navigation
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _svent_bind_navigation
+[ ! -r /usr/share/svent/zsh/colors.zsh ] || . /usr/share/svent/zsh/colors.zsh

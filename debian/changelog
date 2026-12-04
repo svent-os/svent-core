@@ -4,7 +4,8 @@ svent-core (0.4.18) unstable; urgency=medium
     images, media, documents, scripts, source code, configuration, binaries,
     captured loot and backups each get their own color.
   * Reuse the same colors for Zsh completion lists.
-  * Add the colors profile to existing users without touching their prompt.
+  * Load the colors profile from the existing Zsh history profile so every
+    user gets it without changing their personal configuration.
 
  -- z1rov <fabian@zirov.net>  Thu, 03 Dec 2026 21:55:00 -0500
 
