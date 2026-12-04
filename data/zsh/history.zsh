@@ -14,6 +14,9 @@ for keymap in emacs viins main; do
     bindkey -M "$keymap" '\e[1;5C' forward-word
     bindkey -M "$keymap" '\e[5D' backward-word
     bindkey -M "$keymap" '\e[5C' forward-word
+    bindkey -M "$keymap" '\e[3;5~' kill-word
+    bindkey -M "$keymap" '\e[3~' delete-char
+    bindkey -M "$keymap" '^H' backward-kill-word
 done
 }
 _svent_bind_navigation

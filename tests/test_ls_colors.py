@@ -29,3 +29,13 @@ class LsColorsTests(unittest.TestCase):
     def test_zshrc_loads_the_profile(self):
         self.assertIn('/usr/share/svent/zsh/colors.zsh', (ROOT / 'data/zsh/history.zsh').read_text())
         self.assertIn('data/zsh/colors.zsh usr/share/svent/zsh/', (ROOT / 'debian/install').read_text())
+
+    def test_ctrl_delete_deletes_the_next_word(self):
+        text = (ROOT / 'data/zsh/history.zsh').read_text()
+        self.assertIn("'\\e[3;5~' kill-word", text)
+        self.assertIn("'\\e[3~' delete-char", text)
+        self.assertIn("'^H' backward-kill-word", text)
+
+    def test_directories_are_gold(self):
+        colors = dict((match[1], match[2]) for match in self.entries)
+        self.assertEqual(colors['di'], '1;38;2;255;200;80')
