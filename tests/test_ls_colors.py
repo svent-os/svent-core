@@ -39,3 +39,9 @@ class LsColorsTests(unittest.TestCase):
     def test_directories_are_gold(self):
         colors = dict((match[1], match[2]) for match in self.entries)
         self.assertEqual(colors['di'], '1;38;2;255;200;80')
+
+    def test_palette_stays_calm(self):
+        colors = set(match[2] for match in self.entries)
+        self.assertLessEqual(len(colors), 22)
+        green = [value for value in colors if value.startswith('38;2;') and value.split(';')[3] > value.split(';')[2] and value.split(';')[3] > value.split(';')[4] and int(value.split(';')[3]) > 150 and int(value.split(';')[2]) < 150]
+        self.assertEqual(green, [])
