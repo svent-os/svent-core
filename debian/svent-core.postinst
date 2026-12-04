@@ -31,6 +31,9 @@ if [ "$1" = "configure" ]; then
       printf '\nsource /usr/share/svent/zsh/history.zsh\n' >> "$home/.zshrc"
       chown "$owner" "$backup_directory" "$backup_directory/zshrc"
     fi
+    if [ -e "$home/.zshrc" ] && ! grep -Fxq 'source /usr/share/svent/zsh/colors.zsh' "$home/.zshrc"; then
+      printf '\nsource /usr/share/svent/zsh/colors.zsh\n' >> "$home/.zshrc"
+    fi
   done
   mkdir -p /usr/share/svent/catalog.d
   if [ -d /run/systemd/system ] && [ "$(stat -c '%d:%i' /)" = "$(stat -Lc '%d:%i' /proc/1/root 2>/dev/null)" ]; then
